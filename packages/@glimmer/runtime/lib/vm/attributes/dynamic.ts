@@ -96,10 +96,18 @@ export class SimpleDynamicAttribute extends DynamicAttribute {
 
   update(value: unknown, _env: Environment): void {
     const normalizedValue = normalizeValue(value);
-    const { element, name } = this.attribute;
+    const { element, name, namespace } = this.attribute;
 
     if (normalizedValue === null) {
-      element.removeAttribute(name);
+      if (namespace) {
+        const colonIndex = name.indexOf(':');
+        const localName = colonIndex === -1 ? name : name.slice(colonIndex + 1);
+        element.removeAttributeNS(namespace, localName);
+      } else {
+        element.removeAttribute(name);
+      }
+    } else if (namespace) {
+      element.setAttributeNS(namespace, name, normalizedValue);
     } else {
       element.setAttribute(name, normalizedValue);
     }

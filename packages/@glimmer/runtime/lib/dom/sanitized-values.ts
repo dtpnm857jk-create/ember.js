@@ -5,9 +5,21 @@ import { isSafeString, normalizeStringValue } from '../dom/normalize';
 
 const badProtocols = ['javascript:', 'vbscript:'];
 
-const badTags = ['A', 'AREA', 'BODY', 'LINK', 'IMG', 'IFRAME', 'BASE', 'FORM', 'BUTTON', 'INPUT'];
+const badTags = [
+  'A',
+  'AREA',
+  'BODY',
+  'LINK',
+  'IMG',
+  'IFRAME',
+  'FRAME',
+  'BASE',
+  'FORM',
+  'BUTTON',
+  'INPUT',
+];
 const badTagsForDataURI = ['EMBED'];
-const badTagsForDataProtocol = ['IFRAME', 'OBJECT'];
+const badTagsForDataProtocol = ['IFRAME', 'FRAME', 'OBJECT'];
 
 const badAttributes = ['href', 'src', 'background', 'action', 'formaction', 'xlink:href'];
 const badAttributesForDataURI = ['src'];
@@ -15,6 +27,10 @@ const badAttributesForDataProtocol = ['src', 'data'];
 
 // Any MathML element can be a link (Firefox follows `href` on them).
 const badAttributesForMathML = ['href', 'xlink:href'];
+
+// SVG resource elements whose `href` / `xlink:href` resolve URLs (similar to HTML `<img>`).
+const badTagsForSVGURL = ['USE', 'IMAGE', 'FEIMAGE'];
+const badAttributesForSVGURL = ['href', 'xlink:href'];
 
 // SVG `<animate>` and `<set>` can animate an `href`, so the URL is in these values.
 const badTagsForAnimation = ['ANIMATE', 'SET'];
@@ -27,6 +43,7 @@ const sanitizedAttributes = new Set([
   ...badAttributesForDataURI,
   ...badAttributesForDataProtocol,
   ...badAttributesForMathML,
+  ...badAttributesForSVGURL,
   ...badAttributesForAnimation,
 ]);
 
@@ -69,6 +86,18 @@ function checkMathML(
   return namespaceURI === NS_MATHML && has(badAttributesForMathML, attribute.toLowerCase());
 }
 
+function checkSVGURL(
+  tagName: Nullable<string>,
+  namespaceURI: Nullable<SimpleElement['namespaceURI']>,
+  attribute: string
+): boolean {
+  if (tagName === null || namespaceURI !== NS_SVG) return false;
+  return (
+    has(badTagsForSVGURL, tagName.toUpperCase()) &&
+    has(badAttributesForSVGURL, attribute.toLowerCase())
+  );
+}
+
 function checkAnimation(
   tagName: Nullable<string>,
   namespaceURI: Nullable<SimpleElement['namespaceURI']>,
@@ -92,6 +121,7 @@ export function requiresSanitization(
     checkDataURI(tagName, attribute) ||
     checkDataProtocol(tagName, attribute) ||
     checkMathML(namespaceURI, attribute) ||
+    checkSVGURL(tagName, namespaceURI, attribute) ||
     checkAnimation(tagName, namespaceURI, attribute)
   );
 }
@@ -211,7 +241,11 @@ export function sanitizeAttributeValue(
 
   let str = normalizeStringValue(value);
 
-  if (checkURI(tagName, attribute) || checkMathML(element.namespaceURI, attribute)) {
+  if (
+    checkURI(tagName, attribute) ||
+    checkMathML(element.namespaceURI, attribute) ||
+    checkSVGURL(tagName, element.namespaceURI, attribute)
+  ) {
     let protocol = protocolForUrl(str);
     if (has(badProtocols, protocol)) {
       return `unsafe:${str}`;

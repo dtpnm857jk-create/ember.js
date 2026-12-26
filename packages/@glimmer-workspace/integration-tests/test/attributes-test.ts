@@ -1,6 +1,6 @@
 import { tracked } from '@glimmer/tracking';
 import type { SimpleElement } from '@glimmer/interfaces';
-import { NS_SVG } from '@glimmer/constants';
+import { NS_SVG, NS_XLINK } from '@glimmer/constants';
 import { castToBrowser, expect } from '@glimmer/debug-util';
 import { normalizeProperty } from '@glimmer/runtime';
 import {
@@ -864,6 +864,106 @@ export class AttributesTests extends RenderTest {
 
     this.rerender({ foo: 'http://foo.bar/derp' });
     this.assert.strictEqual(this.readDOMAttr('formAction', button), 'http://foo.bar/derp');
+  }
+
+  @test
+  'frame[src] marks javascript:, vbscript:, and data: urls as unsafe'() {
+    this.render('<frame src={{this.foo}} />', {
+      foo: 'javascript:foo()',
+    });
+    let frame = this.element.firstChild as SimpleElement;
+    this.assert.strictEqual(frame.getAttribute('src'), 'unsafe:javascript:foo()');
+
+    this.rerender({ foo: 'vbscript:foo()' });
+    this.assert.strictEqual(frame.getAttribute('src'), 'unsafe:vbscript:foo()');
+
+    this.rerender({ foo: 'data:text/html,<script>alert(1)</script>' });
+    this.assert.strictEqual(
+      frame.getAttribute('src'),
+      'unsafe:data:text/html,<script>alert(1)</script>'
+    );
+
+    this.rerender({ foo: 'about:blank' });
+    this.assert.strictEqual(frame.getAttribute('src'), 'about:blank');
+
+    this.rerender({ foo: false });
+    this.assert.strictEqual(frame.getAttribute('src'), null);
+  }
+
+  @test
+  'svg use, image, and feImage mark javascript: and vbscript: on href and xlink:href as unsafe'() {
+    this.render(
+      '<svg><use href={{this.foo}} xlink:href={{this.foo}} /><image href={{this.foo}} xlink:href={{this.foo}} /><filter><feImage href={{this.foo}} xlink:href={{this.foo}} /></filter></svg>',
+      { foo: 'javascript:foo()' }
+    );
+    let svg = this.element.firstChild as SimpleElement;
+    let useEl = svg.firstChild as SimpleElement;
+    let imageEl = useEl.nextSibling as SimpleElement;
+    let filterEl = imageEl.nextSibling as SimpleElement;
+    let feImageEl = filterEl.firstChild as SimpleElement;
+
+    for (let el of [useEl, imageEl, feImageEl]) {
+      this.assert.strictEqual(this.readDOMAttr('href', el), 'unsafe:javascript:foo()');
+      this.assert.strictEqual(this.readDOMAttr('xlink:href', el), 'unsafe:javascript:foo()');
+    }
+
+    this.rerender({ foo: 'vbscript:foo()' });
+    for (let el of [useEl, imageEl, feImageEl]) {
+      this.assert.strictEqual(this.readDOMAttr('href', el), 'unsafe:vbscript:foo()');
+      this.assert.strictEqual(this.readDOMAttr('xlink:href', el), 'unsafe:vbscript:foo()');
+    }
+
+    // Fragment identifiers, http(s) URLs, and data: image URIs must remain allowed
+    let dataImg = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+    this.rerender({ foo: dataImg });
+    for (let el of [useEl, imageEl, feImageEl]) {
+      this.assert.strictEqual(this.readDOMAttr('href', el), dataImg);
+      this.assert.strictEqual(this.readDOMAttr('xlink:href', el), dataImg);
+    }
+
+    this.rerender({ foo: '#icon' });
+    for (let el of [useEl, imageEl, feImageEl]) {
+      this.assert.strictEqual(this.readDOMAttr('href', el), '#icon');
+      this.assert.strictEqual(this.readDOMAttr('xlink:href', el), '#icon');
+    }
+  }
+
+  @test
+  'use[href], image[href], and feImage[href] outside svg are not sanitized'() {
+    this.render(
+      '<use href={{this.foo}}></use><image href={{this.foo}}></image><feImage href={{this.foo}}></feImage>',
+      { foo: 'javascript:foo()' }
+    );
+    let useEl = this.element.firstChild as SimpleElement;
+    let imageEl = useEl.nextSibling as SimpleElement;
+    let feImageEl = imageEl.nextSibling as SimpleElement;
+
+    this.assert.strictEqual(useEl.getAttribute('href'), 'javascript:foo()');
+    this.assert.strictEqual(imageEl.getAttribute('href'), 'javascript:foo()');
+    this.assert.strictEqual(feImageEl.getAttribute('href'), 'javascript:foo()');
+  }
+
+  @test
+  'updating namespaced xlink:href preserves XLink namespace across null/false transitions'() {
+    this.render('<svg><a xlink:href={{this.foo}}></a></svg>', { foo: null });
+    let anchor = castToBrowser(
+      (this.element.firstChild as SimpleElement).firstChild as SimpleElement,
+      'a'
+    );
+
+    this.assert.strictEqual(anchor.getAttributeNS(NS_XLINK, 'href'), null);
+
+    this.rerender({ foo: 'javascript:foo()' });
+    this.assert.strictEqual(anchor.getAttributeNS(NS_XLINK, 'href'), 'unsafe:javascript:foo()');
+
+    this.rerender({ foo: 'https://example.com/ok' });
+    this.assert.strictEqual(anchor.getAttributeNS(NS_XLINK, 'href'), 'https://example.com/ok');
+
+    this.rerender({ foo: false });
+    this.assert.strictEqual(anchor.getAttributeNS(NS_XLINK, 'href'), null);
+
+    this.rerender({ foo: 'javascript:bar()' });
+    this.assert.strictEqual(anchor.getAttributeNS(NS_XLINK, 'href'), 'unsafe:javascript:bar()');
   }
 }
 
